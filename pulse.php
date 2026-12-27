@@ -513,7 +513,7 @@ $base = ($https ? 'https://' : 'http://') . preg_replace('/[^A-Za-z0-9.\-:\[\]]/
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <?php if ($public) : ?><meta http-equiv="refresh" content="120"><?php endif ?>
-<title><?= $public ? e(STATUS_TITLE) : ($down ? "($down down) " : '') . 'Pulse' ?></title>
+<title><?= $public ? e(STATUS_TITLE) : 'Pulse' . ($down ? " · $down down" : ($monitors ? ' · all up' : '')) ?></title>
 <link rel="icon" href="data:image/svg+xml,<?= rawurlencode('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 116 116"><rect x="-8" y="-8" width="116" height="116" rx="24"/><path fill="#fff" d="M58 2A48 48 0 0 0 58 98C28 80 28 20 58 2Z"/><path fill="#fff" d="M58 15A35 35 0 0 1 58 85C92 71 92 29 58 15Z"/></svg>') ?>">
 <style nonce="<?= e($nonce) ?>">
 :root{--bg:#fff;--panel:#f6f6f5;--line:#e6e6e3;--ink:#0b0b0b;--soft:#6b6b68;--hover:#ededeb;--on:#0b0b0b;--onink:#fff;--bad:#b42318;color-scheme:light;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
@@ -566,6 +566,16 @@ label.check input{width:18px;min-height:18px;height:18px;flex:none;accent-color:
 .status.down{color:var(--bad);font-weight:600}
 .status.down i{background:var(--bad)}
 .banner{border:1px solid var(--line);border-radius:18px;padding:18px 20px;font-size:1.15rem;font-weight:600;margin-bottom:22px}
+.hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:8px 0 30px}
+.hero h1{font-size:clamp(1.9rem,6vw,2.9rem);letter-spacing:-.045em;line-height:1.08;margin:0}
+.hero p{color:var(--soft)}
+.hero .eyebrow{font:600 .75rem var(--mono);text-transform:uppercase;letter-spacing:.16em;margin-top:6px}
+.orb{display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:var(--on);color:var(--onink);margin-bottom:10px}
+.orb svg{width:30px;height:30px;stroke-width:2.6}
+.hero.up .orb{background:var(--good);color:#fff;box-shadow:0 0 0 10px #1f9d5524}
+.hero.down .orb{background:var(--bad);color:var(--bg);box-shadow:0 0 0 10px #b4231824;animation:beat 1.8s ease-in-out infinite}
+@keyframes beat{50%{box-shadow:0 0 0 18px #b423180a}}
+@media(prefers-reduced-motion:reduce){.orb{animation:none!important}}
 .bars{display:block;width:100%;height:28px;margin:12px 0 4px}
 .bars .none{fill:var(--line)}.bars .good{fill:var(--good)}.bars .some{fill:var(--some)}.bars .bad{fill:var(--bad)}
 .card .url{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -588,9 +598,12 @@ label.check input{width:18px;min-height:18px;height:18px;flex:none;accent-color:
 <main class="centre stack"><h1>Set a password first</h1><p class="lead">Open this file on your server and fill in the <b>PASSWORD</b> line near the top, with at least 10 characters.</p><code>const PASSWORD = 'choose-a-long-password';</code></main>
 <?php elseif ($public) : ?>
 <main>
-  <h1><?= e(STATUS_TITLE) ?></h1>
-  <p class="lead"><?= $data['ran'] ? 'Last checked ' . e(duration(max(1, time() - $data['ran']))) . ' ago.' : '' ?></p>
-  <p class="banner"><?= !$monitors ? 'Nothing is listed yet.' : ($down ? e($down === 1 ? 'One service is down' : "$down services are down") : 'All systems are working') ?></p>
+  <div class="hero <?= !$monitors ? '' : ($down ? 'down' : 'up') ?>">
+    <span class="orb"><?= $icon($down ? '<path d="M12 7v6M12 17h.01"/>' : '<path d="m6 12.5 4 4 8-9"/>') ?></span>
+    <p class="eyebrow"><?= e(STATUS_TITLE) ?></p>
+    <h1><?= !$monitors ? 'Nothing is listed yet' : ($down ? e($down === 1 ? 'One service is down' : "$down services are down") : 'All systems are working') ?></h1>
+    <?php if ($data['ran']) : ?><p>Checked <?= e(duration(max(1, time() - $data['ran']))) ?> ago</p><?php endif ?>
+  </div>
   <?php foreach ($monitors as $m) : ?>
   <div class="card"><div class="top"><b><?= e($m['name']) ?></b><span class="status <?= e($m['state']) ?>"><i></i><?= $words[$m['state']] ?></span></div>
     <?= bars($m['days']) ?><p><?= e(uptime($m['days'])) ?> up over 90 days</p></div>
@@ -609,8 +622,11 @@ label.check input{width:18px;min-height:18px;height:18px;flex:none;accent-color:
 </form></main>
 <?php else : $key = cron_key(); $late = $monitors && $data['ran'] < time() - 900; ?>
 <main id="app" data-csrf="<?= e($_SESSION['csrf']) ?>">
-  <h1><?= !$monitors ? 'Add your first site' : ($down ? e($down === 1 ? 'One site is down' : "$down sites are down") : 'Everything is up') ?></h1>
-  <p class="lead"><?= $monitors ? ($data['ran'] ? 'Last full check ' . e(duration(max(1, time() - $data['ran']))) . ' ago.' : 'Not checked on a schedule yet.') : 'Pulse tells you when it stops answering.' ?></p>
+  <div class="hero <?= !$monitors ? '' : ($down ? 'down' : 'up') ?>">
+    <span class="orb"><?= $icon(!$monitors ? '<path d="M3 12h4l2-6 4 12 2-6h6"/>' : ($down ? '<path d="M12 7v6M12 17h.01"/>' : '<path d="m6 12.5 4 4 8-9"/>')) ?></span>
+    <h1><?= !$monitors ? 'Add your first site' : ($down ? e($down === 1 ? 'One site needs you' : "$down sites need you") : (count($monitors) === 1 ? 'Your site is up' : 'All ' . count($monitors) . ' sites are up')) ?></h1>
+    <p><?= $monitors ? ($data['ran'] ? 'Last full check ' . e(duration(max(1, time() - $data['ran']))) . ' ago' : 'Not checked on a schedule yet') : 'Pulse tells you when it stops answering.' ?></p>
+  </div>
   <form id="make" class="stack">
     <input type="hidden" id="id">
     <input id="url" inputmode="url" placeholder="example.com or tcp://mail.example.com:587" aria-label="Address" autocomplete="off" required>
