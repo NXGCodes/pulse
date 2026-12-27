@@ -47,7 +47,7 @@ class Client:
             self.csrf = m.group(1)
         return html
     def login(self, password):
-        self.page()
+        self.page("?login")
         data = urllib.parse.urlencode(dict(csrf=self.csrf, do="login", password=password)).encode()
         return self.raw(BASE, data)[0] == 302 and 'id="app"' in self.page()
     def api(self, what, csrf=None, **body):
@@ -99,6 +99,10 @@ try:
     s, b, h = Client().raw(BASE + "?status")
     check("status page sets no cookie", "Set-Cookie" not in h)
     check("name is escaped", "Shop <b>" not in o.page())
+    s, b, h = Client().raw(BASE)
+    check("visitors get the public page at the main address, without a cookie", b"Recent outages" in b and b'href="/pulse.php?login"' in b and "Set-Cookie" not in h and b"Secret port" not in b)
+    check("sign-in is at ?login", 'name="password"' in Client().page("?login"))
+    check("owner still gets the dashboard at the main address", 'id="app"' in o.page())
     check("wrong cron key refused", Client().raw(BASE + "?cron=nope")[0] == 403)
     s, b, _ = Client().raw(BASE + "?cron=" + read()["key"])
     check("cron by web address", s == 200 and b.strip() == b"Checked 2")

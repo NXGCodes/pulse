@@ -14,8 +14,10 @@ const ALERT_EMAIL = '';
 const ALERT_FROM = '';
 // Optional: an address that receives a JSON POST when a site goes down or comes back.
 const WEBHOOK = '';
-// Title of the public status page at pulse.php?status
+// Title of the public status page, also at pulse.php?status
 const STATUS_TITLE = 'Service status';
+// Show the status page to visitors at the main address. You sign in at pulse.php?login
+const PUBLIC_HOME = true;
 // Where results are kept. Empty means a "pulse-data" folder beside this file.
 const STORE = '';
 // Sign out after this long without activity.
@@ -291,7 +293,11 @@ if (isset($_GET['cron'])) {
 }
 
 /* The status page is public: no session, no cookie, no addresses shown. */
-$public = isset($_GET['status']) && $ready;
+$anyPublic = (bool) array_filter(read_data()['monitors'], function ($m) {
+    return $m['public'];
+});
+$home = PUBLIC_HOME && $anyPublic && $_SERVER['REQUEST_METHOD'] === 'GET' && ($_SERVER['QUERY_STRING'] ?? '') === '';
+$public = $ready && (isset($_GET['status']) || ($home && !isset($_COOKIE['pulse'])));
 
 error_reporting(E_ALL);
 ini_set('display_errors', '0');
@@ -376,6 +382,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $do === 'logout' && csrf_ok()) {
     session_destroy();
     header('Location: ' . $self);
     exit;
+}
+
+/* a visitor whose sign-in has expired sees the public page too */
+if ($home && !$owner) {
+    $public = true;
 }
 
 /* ---- Owner: API -------------------------------------------------------- */
@@ -576,6 +587,9 @@ label.check input{width:18px;min-height:18px;height:18px;flex:none;accent-color:
 .hero.down .orb{background:var(--bad);color:var(--bg);box-shadow:0 0 0 10px #b4231824;animation:beat 1.8s ease-in-out infinite}
 @keyframes beat{50%{box-shadow:0 0 0 18px #b423180a}}
 @media(prefers-reduced-motion:reduce){.orb{animation:none!important}}
+.past li{display:flex;gap:14px;flex-wrap:wrap;padding:11px 0;border-bottom:1px solid var(--line);font-size:.93rem}
+.past b{flex:1 1 160px}
+.past span{color:var(--soft)}
 .bars{display:block;width:100%;height:28px;margin:12px 0 4px}
 .bars .none{fill:var(--line)}.bars .good{fill:var(--good)}.bars .some{fill:var(--some)}.bars .bad{fill:var(--bad)}
 .card .url{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -585,12 +599,13 @@ label.check input{width:18px;min-height:18px;height:18px;flex:none;accent-color:
 .head h2{margin:0}
 @media(max-width:520px){.options{grid-template-columns:1fr}.brand small{display:none}}
 </style>
-<?php if (!$public) : ?><script nonce="<?= e($nonce) ?>">(function(){var t;try{t=localStorage.getItem('pulse-theme')}catch(e){}document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')})();</script><?php endif ?>
+<script nonce="<?= e($nonce) ?>">(function(){var t;try{t=localStorage.getItem('pulse-theme')}catch(e){}document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')})();</script>
 </head>
 <body>
 <header>
   <span class="brand"><?= $mark ?> Pulse <small>by NXG Codes</small></span>
-  <?php if (!$public) : ?><button class="icon" id="theme" title="Light or dark" aria-label="Light or dark"><?= $icon('<circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18Z" fill="currentColor"/>') ?></button><?php endif ?>
+  <button class="icon" id="theme" title="Light or dark" aria-label="Light or dark"><?= $icon('<circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18Z" fill="currentColor"/>') ?></button>
+  <?php if ($public) : ?><a class="btn" href="<?= e($self) ?>?login">Sign in</a><?php endif ?>
   <?php if ($owner) : ?><form method="post" action="<?= e($self) ?>"><input type="hidden" name="do" value="logout"><input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>"><button class="icon" title="Sign out" aria-label="Sign out"><?= $icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>') ?></button></form><?php endif ?>
 </header>
 
@@ -608,6 +623,18 @@ label.check input{width:18px;min-height:18px;height:18px;flex:none;accent-color:
   <div class="card"><div class="top"><b><?= e($m['name']) ?></b><span class="status <?= e($m['state']) ?>"><i></i><?= $words[$m['state']] ?></span></div>
     <?= bars($m['days']) ?><p><?= e(uptime($m['days'])) ?> up over 90 days</p></div>
   <?php endforeach ?>
+  <?php
+  $past = [];
+  foreach ($monitors as $m) {
+      foreach ($m['incidents'] as [$from, $to]) {
+          $past[] = [$from, $to, $m['name']];
+      }
+  }
+  rsort($past);
+  ?>
+  <?php if ($monitors) : ?><div class="head"><h2>Recent outages</h2></div>
+  <?php if (!$past) : ?><p class="lead">None recorded.</p><?php endif ?>
+  <ul class="past"><?php foreach (array_slice($past, 0, 10) as [$from, $to, $name]) : ?><li><b><?= e($name) ?></b><span><?= e(date('j M, H:i', $from)) ?></span><span><?= $to ? 'Fixed after ' . e(duration(max(1, $to - $from))) : 'Ongoing' ?></span></li><?php endforeach ?></ul><?php endif ?>
 </main>
 <?php elseif (!$storeOk) : ?>
 <main class="centre"><h1>Pulse cannot save results</h1><p class="lead">Make the folder that holds this file writable, or set <b>STORE</b> to a folder that is.</p></main>
@@ -655,7 +682,7 @@ label.check input{width:18px;min-height:18px;height:18px;flex:none;accent-color:
 </main>
 <?php endif ?>
 
-<?php if (!$public) : ?><script nonce="<?= e($nonce) ?>">
+<script nonce="<?= e($nonce) ?>">
 'use strict';
 (() => {
 const $ = id => document.getElementById(id);
@@ -697,6 +724,6 @@ document.querySelectorAll('.card[data-id]').forEach(card => {
   };
 });
 })();
-</script><?php endif ?>
+</script>
 </body>
 </html>

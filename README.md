@@ -21,7 +21,7 @@ Run Pulse on a different server from the sites it watches, or it goes down with 
 - Email and webhook alerts when something goes down and comes back
 - Warns two weeks before an HTTPS certificate runs out
 - 90 days of history and past outages
-- A public status page that never shows your addresses
+- A public status page with recent outages, which never shows your addresses. Visitors see it at the main address and you sign in at `pulse.php?login` (set `PUBLIC_HOME` to `false` to turn this off)
 
 A site is marked down after two failed checks in a row. Email uses PHP `mail()`, so test that your server can send it.
 
