@@ -16,8 +16,6 @@ const ALERT_FROM = '';
 const WEBHOOK = '';
 // Title of the public status page, also at pulse.php?status
 const STATUS_TITLE = 'Service status';
-// Show the status page to visitors at the main address. You sign in at pulse.php?login
-const PUBLIC_HOME = true;
 // Where results are kept. Empty means a "pulse-data" folder beside this file.
 const STORE = '';
 // Sign out after this long without activity.
@@ -91,7 +89,7 @@ function data_file()
 function read_data()
 {
     $d = json_decode(substr((string) @file_get_contents(data_file()), strlen(GUARD)), true) ?: [];
-    return $d + ['monitors' => [], 'key' => '', 'ran' => 0];
+    return $d + ['monitors' => [], 'key' => '', 'ran' => 0, 'page' => true];
 }
 
 /* The secret for running checks from a web address. */
@@ -293,11 +291,13 @@ if (isset($_GET['cron'])) {
 }
 
 /* The status page is public: no session, no cookie, no addresses shown. */
-$anyPublic = (bool) array_filter(read_data()['monitors'], function ($m) {
+$saved = read_data();
+$pageOn = $ready && $saved['page'];
+$anyPublic = (bool) array_filter($saved['monitors'], function ($m) {
     return $m['public'];
 });
-$home = PUBLIC_HOME && $anyPublic && $_SERVER['REQUEST_METHOD'] === 'GET' && ($_SERVER['QUERY_STRING'] ?? '') === '';
-$public = $ready && (isset($_GET['status']) || ($home && !isset($_COOKIE['pulse'])));
+$home = $pageOn && $anyPublic && $_SERVER['REQUEST_METHOD'] === 'GET' && ($_SERVER['QUERY_STRING'] ?? '') === '';
+$public = ($pageOn && isset($_GET['status'])) || ($home && !isset($_COOKIE['pulse']));
 
 error_reporting(E_ALL);
 ini_set('display_errors', '0');
@@ -459,6 +459,18 @@ if (isset($_GET['api'])) {
         echo json_encode(['checked' => run_checks()]);
         exit;
     }
+    if ($api === 'page' || $api === 'show') {
+        $on = !empty($in['on']);
+        record(data_file(), function (&$d) use ($api, $id, $on) {
+            if ($api === 'page') {
+                $d['page'] = $on;
+            } elseif (isset($d['monitors'][$id])) {
+                $d['monitors'][$id]['public'] = $on;
+            }
+        });
+        echo json_encode(['ok' => true]);
+        exit;
+    }
     if ($api === 'delete') {
         record(data_file(), function (&$d) use ($id) {
             unset($d['monitors'][$id]);
@@ -590,6 +602,9 @@ label.check input{width:18px;min-height:18px;height:18px;flex:none;accent-color:
 .past li{display:flex;gap:14px;flex-wrap:wrap;padding:11px 0;border-bottom:1px solid var(--line);font-size:.93rem}
 .past b{flex:1 1 160px}
 .past span{color:var(--soft)}
+.switch{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+.switch .row{margin:0}
+button[data-show][aria-pressed=true]{border-color:var(--good);color:var(--good)}
 .bars{display:block;width:100%;height:28px;margin:12px 0 4px}
 .bars .none{fill:var(--line)}.bars .good{fill:var(--good)}.bars .some{fill:var(--some)}.bars .bad{fill:var(--bad)}
 .card .url{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -665,7 +680,11 @@ label.check input{width:18px;min-height:18px;height:18px;flex:none;accent-color:
     <div class="row"><button class="primary" id="save">Add monitor</button><button type="button" id="cancel" hidden>Cancel</button></div>
     <p id="state" class="error" aria-live="polite"></p>
   </form>
-  <?php if ($monitors) : ?><div class="head"><h2>Monitors</h2><div class="row"><a class="btn" href="<?= e($self) ?>?status" target="_blank" rel="noopener">Status page</a><button id="check">Check now</button></div></div><?php endif ?>
+  <?php if ($monitors) : ?><div class="head"><h2>Monitors</h2><div class="row"><button id="check">Check now</button></div></div>
+  <div class="card switch">
+    <div><b>Public page is <?= $data['page'] ? 'on' : 'off' ?></b><p><?= $data['page'] ? 'Anyone can see the sites marked Public. Addresses stay hidden.' : 'Visitors only see the sign-in box.' ?></p></div>
+    <div class="row"><?php if ($data['page']) : ?><a class="btn" href="<?= e($self) ?>?status" target="_blank" rel="noopener">View</a><?php endif ?><button id="page" data-on="<?= $data['page'] ? 1 : 0 ?>" class="<?= $data['page'] ? '' : 'primary' ?>">Turn <?= $data['page'] ? 'off' : 'on' ?></button></div>
+  </div><?php endif ?>
   <?php foreach ($monitors as $mid => $m) : $up = uptime($m['days']); ?>
   <div class="card" data-id="<?= e($mid) ?>" data-name="<?= e($m['name']) ?>" data-url="<?= e($m['url']) ?>" data-word="<?= e($m['word']) ?>" data-public="<?= $m['public'] ? 1 : 0 ?>">
     <div class="top"><b><?= e($m['name']) ?></b><span class="status <?= e($m['state']) ?>"><i></i><?= $words[$m['state']] ?><?= $m['state'] === 'down' ? ' for ' . e(duration(max(1, time() - $m['since']))) : '' ?></span></div>
@@ -673,7 +692,7 @@ label.check input{width:18px;min-height:18px;height:18px;flex:none;accent-color:
     <?= bars($m['days']) ?>
     <p><?= $up === '' ? 'No results yet' : e($up) . ' up' ?><?= $m['state'] === 'up' && !$m['why'] ? ' · ' . (int) $m['ms'] . ' ms' : '' ?><?= $m['why'] ? ' · ' . e($m['why']) : '' ?><?= $m['cert'] !== null ? ' · certificate ' . (int) $m['cert'] . ' days' : '' ?></p>
     <?php if ($m['incidents']) : ?><details><summary>Past outages (<?= count($m['incidents']) ?>)</summary><ul><?php foreach (array_slice($m['incidents'], 0, 5) as [$from, $to, $why]) : ?><li><?= e(date('j M, H:i', $from)) ?> · <?= $to ? e(duration(max(1, $to - $from))) : 'ongoing' ?> · <?= e($why) ?></li><?php endforeach ?></ul></details><?php endif ?>
-    <div class="row"><button data-edit>Edit</button><button data-delete>Delete</button></div>
+    <div class="row"><button data-show aria-pressed="<?= $m['public'] ? 'true' : 'false' ?>" title="Show on the public page"><?= $m['public'] ? 'Public' : 'Private' ?></button><button data-edit>Edit</button><button data-delete>Delete</button></div>
   </div>
   <?php endforeach ?>
   <div class="card"><b>Run checks automatically</b><p>Add one of these as a cron job every five minutes<?= $late ? '. No check has run in the last 15 minutes.' : '.' ?></p>
@@ -710,6 +729,7 @@ $('make').onsubmit = e => {
   busy($('save'), 'Checking…', () => call('save', {id: $('id').value, url: $('url').value, name: $('name').value, word: $('word').value, public: $('public').checked}));
 };
 $('cancel').onclick = () => { $('make').reset(); $('id').value = ''; $('save').textContent = 'Add monitor'; $('cancel').hidden = true; };
+if ($('page')) $('page').onclick = () => busy($('page'), 'Saving…', () => call('page', {on: $('page').dataset.on !== '1'}));
 if ($('check')) $('check').onclick = () => busy($('check'), 'Checking…', () => call('check'));
 document.querySelectorAll('.card[data-id]').forEach(card => {
   const d = card.dataset;
@@ -717,6 +737,8 @@ document.querySelectorAll('.card[data-id]').forEach(card => {
     $('id').value = d.id; $('url').value = d.url; $('name').value = d.name; $('word').value = d.word; $('public').checked = d.public === '1';
     $('save').textContent = 'Save changes'; $('cancel').hidden = false; window.scrollTo(0, 0); $('url').focus();
   };
+  const show = card.querySelector('[data-show]');
+  show.onclick = () => busy(show, 'Saving…', () => call('show', {id: d.id, on: d.public !== '1'}));
   let armed;
   card.querySelector('[data-delete]').onclick = async e => {
     if (!armed) { armed = setTimeout(() => { armed = 0; e.target.textContent = 'Delete'; }, 3000); e.target.textContent = 'Delete for good?'; return; }
