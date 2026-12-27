@@ -1,4 +1,6 @@
 <?php
+/* Pulse is free software provided as is, without warranty. You use it at your own risk and
+ * are responsible for how you use it. Licence: MIT. See LICENSE and DISCLAIMER.md. */
 /**
  * Pulse 1.0 by NXG Codes (https://nxgcodes.com).
  * Uptime monitoring with email alerts and a status page. One PHP file. MIT licence.
